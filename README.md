@@ -2,6 +2,15 @@
 
 A Python HTTP key-value store with SQLite persistence and reads served from memory. Run one store locally or run three stores with a gateway in Docker. The cluster uses consistent hashing to assign each key to one store. If a store goes offline, its keys are unavailable until it returns.
 
+## Choose a starting point
+
+| Goal | Where to start |
+| --- | --- |
+| Try the API and verify persistence | [Check the local store](#2-check-the-local-store) |
+| Run both benchmarks with Docker | [Quick benchmark runs](#quick-benchmark-runs) |
+| Reproduce the cluster setup and measurements manually | [Scale from one active store to three](#4-scale-from-one-active-store-to-three) |
+| Inspect a result or fix a failed run | [Read the metrics](#read-the-metrics) · [Troubleshooting](#troubleshooting) |
+
 ## Benchmark results
 
 | Run | Throughput (ops/s) | Mean latency (ms) |
@@ -15,12 +24,36 @@ The [routing rerun](reports/routing-rerun-kv-performance.txt) reports medians ov
 
 ## 1. Set up the project
 
-Install Python 3.11 or newer and Docker with the Compose plugin. The manual membership steps also use `curl.exe`. Run the commands below from the repository root in Windows Command Prompt.
+Clone the repository or download **Code → Download ZIP** on GitHub and extract it. Open Windows Command Prompt in the folder containing this README, the two launchers, and the deployment directory. Check your tools before installing the project dependencies.
+
+```cmd
+python --version
+
+docker version
+
+docker compose version
+
+curl.exe --version
+```
+
+Use Python 3.11 or newer. Start Docker before running Docker commands and check that the version output includes the server. The local Python server and unit tests can run without Docker. The routing launcher and manual membership changes use a version of curl that supports the JSON option.
+
+Create the virtual environment once. Activate it in every new Command Prompt you use for this guide.
 
 ```cmd
 python -m venv venv
 
 venv\Scripts\activate.bat
+
+python -m pip install -r requirements.txt
+```
+
+On macOS or Linux, the Python setup is similar. The two launchers are Windows batch files. Use the Python commands directly for the local checks and the optional native experiments.
+
+```sh
+python3 -m venv venv
+
+source venv/bin/activate
 
 python -m pip install -r requirements.txt
 ```
@@ -43,9 +76,11 @@ run-benchmark.cmd
 run-pipeline.cmd
 ```
 
-Each successful run replaces its own report with formatted tables. The
-remaining sections show how to run the same checks manually, including the
-standalone server, container replacement, and live membership changes.
+Run the first line, wait for its results and cleanup, then run the second line. Each launcher builds the local image, waits for the stores to become healthy, and runs the client on the cluster's Docker network. The routing launcher activates all three stores in the gateway, warms up each route, and measures five pairs. The pipeline launcher sends requests directly to the stores, so it can run without changing gateway membership.
+
+Each successful run replaces its own report with formatted tables. Copy a report elsewhere before rerunning if you want to keep it. The routing report should have five measured pairs with zero errors. The pipeline report should have rows for depths 2, 8, and 32, with 40,000 successful operations at each depth. These checks confirm the workload completed. Performance figures will vary by machine and run.
+
+You can stop here if you only want the benchmark reports. Use the manual steps below to test persistence, verify key migration, or run a specific client or pipeline configuration.
 
 ## 2. Check the local store
 
@@ -54,6 +89,8 @@ Start the server in one window. Its default address is `http://127.0.0.1:8080`.
 ```cmd
 python -m kvstore.server --db data/local.sqlite
 ```
+
+Wait for the server to print **Listening on 127.0.0.1:8080**. Leave that window open and use a second window for client commands.
 
 Open a second Command Prompt in the same project folder and activate the environment:
 
@@ -66,6 +103,24 @@ python -m benchmarks.verify_concurrency
 ```
 
 The benchmark should report 300 successful writes, 300 verified reads, and zero errors. The concurrency check exercises 80 writes and deletes against the same key. A delete can return 404 if the key is already absent.
+
+### Try the HTTP API
+
+Use a separate key for this example so the benchmark keys stay available for the restart check.
+
+```cmd
+curl.exe -fsS -X PUT --json "{\"value\":\"hello\"}" http://127.0.0.1:8080/example-key
+
+curl.exe -fsS http://127.0.0.1:8080/example-key
+
+curl.exe -fsS -X DELETE http://127.0.0.1:8080/example-key
+
+curl.exe -si http://127.0.0.1:8080/example-key
+```
+
+The PUT and DELETE return an OK response. The first GET returns the JSON value you wrote. The final GET returns **404 Not Found** because the key was deleted. A JSON write without a value field returns **400 Bad Request**.
+
+### Verify that the values survive a restart
 
 For a restart check, stop the server with Ctrl+C, start it again with the same command and database, then run:
 
@@ -89,7 +144,11 @@ docker logs kv-demo-store
 python kv_bench.py
 ```
 
-Wait for the server to report that it is listening before benchmarking. To verify that the volume survives container replacement:
+The log should show **Listening on 0.0.0.0:8080**. If it has yet to appear, run the logs command again before benchmarking. Look for 600 successful operations and zero errors before moving on.
+
+### Replace the container
+
+Stop the first container to free the host port. Start a second container with a different name and the same volume. Check its log for the listening message before running the read-only benchmark.
 
 ```cmd
 docker stop kv-demo-store
@@ -104,6 +163,12 @@ docker stop kv-demo-restart
 ```
 
 The read-only run should verify all 300 values. Use new container and volume names for an independent run.
+
+After both containers have stopped, you can remove the containers and keep the named volume for later.
+
+```cmd
+docker rm kv-demo-store kv-demo-restart
+```
 
 ## 4. Scale from one active store to three
 
@@ -125,6 +190,16 @@ python kv_bench.py > scaling-results\docker-1-store-benchmark.txt
 type scaling-results\docker-1-store-benchmark.txt
 ```
 
+The health checks confirm that the containers answer HTTP. The first SET and GET run should complete 600 operations through the gateway. To confirm active membership, query the gateway before making changes.
+
+```cmd
+curl.exe -fsS -H "Authorization: Bearer demo-local-token" http://127.0.0.1:8080/__members
+```
+
+The response should list only node1. If it lists more stores, the project is using an existing membership volume. Stop that Compose project and repeat with a new project name.
+
+### Add node2 and verify the existing keys
+
 Add the second store. The token below is the Compose default for local testing. If you set `KV_ADMIN_TOKEN`, use that value in the requests.
 
 ```cmd
@@ -132,6 +207,10 @@ curl.exe -fsS -X PUT -H "Authorization: Bearer demo-local-token" --json "[\"http
 
 python kv_bench.py get
 ```
+
+The membership response lists two stores and the number of keys moved. The GET-only run must verify all 300 existing values. Check the result before running the next write benchmark, since fresh writes could hide a migration problem.
+
+### Add node3 and verify again
 
 Once all 300 values match, measure two stores and add the third:
 
@@ -154,6 +233,10 @@ type scaling-results\docker-3-store-benchmark.txt
 
 python -m benchmarks.plot_results --results-dir scaling-results
 ```
+
+The plot command reads the three full benchmark logs. It checks that each contains 300 successful SETs and 300 successful GETs. Look in the results folder for the summary CSV and two PNG charts in its plots subfolder.
+
+### Read the scaling results
 
 In the recorded run with the client on the host, the gateway moved 158 keys when the second store joined and 106 when the third joined. Each read check verified 300 values before new writes. Each full benchmark completed 600 operations with zero errors.
 
@@ -179,6 +262,16 @@ docker exec kv-bench-client python -m benchmarks.compare_routing --transport htt
 docker exec kv-bench-client python -m benchmarks.compare_routing --transport prepared-http
 ```
 
+The client container mounts your checkout read-only so it can run the benchmark code in the same network as the stores. Keep it running if you plan to do the manual pipeline run next.
+
+| Transport | How it sends requests |
+| --- | --- |
+| Requests | Uses the Requests client. This is the mode used by the routing launcher. |
+| Pooled HTTP | Reuses standard-library HTTP connections. |
+| Prepared HTTP | Builds HTTP requests ahead of time and sends them on persistent connections. |
+
+The gateway route forwards requests to the key owner. The direct route computes the owner in the client and connects to that store. Within a pair the route changes while the transport and workload stay the same.
+
 Each transport runs five measured pairs after warmup. The table shows medians from the earlier test session, with the client on the Docker network.
 
 | Client | Route | Throughput (ops/s) | Mean latency (ms) | Errors |
@@ -202,7 +295,9 @@ docker exec kv-bench-client python -m benchmarks.pipeline_bench --depth 8 --conn
 docker exec kv-bench-client python -m benchmarks.pipeline_bench --depth 32 --connections 2 --keys 20000 --targets http://node1:8080 http://node2:8080 http://node3:8080
 ```
 
-The first run inserts the 20,000 pipeline keys. The depth 8 and 32 runs rewrite those same keys and verify every returned value. Leave the cluster and its database volumes in place between commands. Keep immediate commits enabled, which is the default. The table records the earlier run that reached 119,614.2 ops/s. The saved rerun appears in the results at the top of this page.
+Check that each command completes 40,000 successful operations and verifies all reads before continuing. Keep the target URLs in the same order and keep the store processes and volumes in place for all three runs.
+
+The first run inserts the 20,000 pipeline keys. The depth 8 and 32 runs rewrite those same keys and verify every returned value. Keep immediate commits enabled, which is the default. The table records the earlier run that reached 119,614.2 ops/s. The saved rerun appears in the results at the top of this page.
 
 | Pipeline depth | Key state at start | Successful operations | Throughput (ops/s) | Mean latency (ms) |
 | ---: | --- | ---: | ---: | ---: |
@@ -226,6 +321,55 @@ Compose keeps the named volumes. Use a new project name for a fresh run. Use a n
 
 ```cmd
 python -m unittest discover -s tests -v
+```
+
+## Read the metrics
+
+| Metric | Meaning |
+| --- | --- |
+| Throughput | Successful operations divided by elapsed time. A combined rate uses the sum of the SET and GET phase durations. |
+| Mean latency | Average elapsed time for the measured requests. In the pipeline run, timing starts when the client begins sending a batch and ends when it receives the individual response. |
+| p99 latency | Time within which about 99% of measured requests completed. |
+| Error rate | Share of attempted operations that fail or return the wrong value. The routing benchmark reports this explicitly. The pipeline benchmark stops on a failed response or value check. |
+
+When comparing runs, keep the client, workload, route, storage settings, and starting data the same. The pipeline can send several requests before waiting for responses. Increasing depth can raise throughput while also increasing the time individual requests spend in a batch.
+
+## Optional native experiments
+
+With the Python environment active, run the scaling experiment without Docker. The runner starts its own stores and gateway on available local ports, checks membership changes, and writes results and charts to a new output folder.
+
+```cmd
+python -m benchmarks.run_scaling --runs 5 --output results\native-scaling
+```
+
+The commit tuner starts a separate local cluster and compares immediate writes with grouped commits under several settings. It writes trial results to a CSV and summarizes throughput, mean latency, and p99. Run it as a separate experiment from the Docker benchmarks.
+
+```cmd
+python -m benchmarks.tune --route direct --transport prepared-http --workers 24 --keys 6000 --runs 5 --output results\commit-tuning.csv
+```
+
+Choose a new output path for each native rerun.
+
+## Troubleshooting
+
+| Symptom | What to check |
+| --- | --- |
+| Python or a package cannot be found | Activate the environment in the current window and rerun the dependency install from the repository root. |
+| Docker cannot connect to its engine | Start Docker and rerun the Docker version check. |
+| The host port is in use | Stop the previous local server or container. The launchers use host port 18130. The manual examples use host port 8080. |
+| A container name is already in use | Inspect it with Docker. Use a new name for a fresh run or remove the old container after stopping it. |
+| The client sees connection refused | Confirm the server is listening and the client uses the correct host port. Inside Docker, use the service names and port 8080. |
+| The membership request returns 403 | Use the same admin token that Compose passed to the gateway. The examples use the local demo token. |
+| Read verification fails after a restart | Check that the replacement reused the same database path or Docker volume. Run GET before another write. |
+| Plotting rejects the logs | Check the three expected filenames and confirm each file contains both successful phases. Use a fresh results folder for a repeat run. |
+| A launcher fails or leaves the cluster running | Use the status and cleanup commands printed by that launcher. They include the exact Compose project name for the run. |
+
+For the manual cluster, inspect service status and logs from the repository root.
+
+```cmd
+docker compose -p kv-bench-demo -f deploy/compose.yaml ps
+
+docker compose -p kv-bench-demo -f deploy/compose.yaml logs --tail 30
 ```
 
 ## Project layout
