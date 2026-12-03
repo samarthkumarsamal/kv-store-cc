@@ -1,0 +1,5 @@
+Final state: key is absent
+DELETE 200: 26
+DELETE 404: 14
+PUT 200: 40
+PASS: all 80 concurrent operations returned valid results

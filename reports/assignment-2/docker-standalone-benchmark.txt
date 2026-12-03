@@ -1,0 +1,12 @@
+Running set phase on 300 keys with 3 threads...
+Running get phase on 300 keys with 3 threads...
+
+Final Results:
+SET: ok=300 mismatch=0 error=0 time=0.27s throughput=1117.6 ops/s avg=2.67 ms p99=4.58 ms
+SET error rate: 0.00% (0/300)
+GET: ok=300 mismatch=0 error=0 time=0.14s throughput=2157.9 ops/s avg=1.38 ms p99=2.10 ms
+GET error rate: 0.00% (0/300)
+TOTAL: 600 successful ops in 0.41s (1472.6 ops/s)
+Combined average latency: 2.03 ms
+Combined error rate: 0.00% (0/600)
+{"attempts": 600, "successful": 600, "errors": 0, "mismatches": 0, "throughput": 1472.5805501629163, "avg_ms": 2.0260689999486203, "error_rate_pct": 0.0}

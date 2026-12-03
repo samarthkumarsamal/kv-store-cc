@@ -1,0 +1,23 @@
+THREE STORE ROUTING BENCHMARK
+=============================
+Client: Requests | Workers: 3 | Workload: 300 writes and 300 verified reads per run
+
+Median of five measured pairs
+Route      Ops/s  Mean (ms)  Errors
+-------  -------  ---------  ------
+Gateway  2,539.3      1.173   0.00%
+Direct   2,716.3      1.095   0.00%
+
+Measured pairs
+Pair  Route      Ops/s  Mean (ms)  Errors
+----  -------  -------  ---------  ------
+   1  Gateway  2,479.0      1.202   0.00%
+   1  Direct   2,641.9      1.127   0.00%
+   2  Direct   2,719.3      1.094   0.00%
+   2  Gateway  2,539.3      1.173   0.00%
+   3  Gateway  2,509.1      1.187   0.00%
+   3  Direct   2,673.2      1.113   0.00%
+   4  Direct   2,716.3      1.095   0.00%
+   4  Gateway  2,560.8      1.162   0.00%
+   5  Gateway  2,539.6      1.173   0.00%
+   5  Direct   2,719.3      1.094   0.00%

@@ -1,0 +1,10 @@
+  % Total    % Received % Xferd  Average Speed  Time    Time    Time   Current
+                                 Dload  Upload  Total   Spent   Left   Speed
+  0      0   0      0   0      0      0      0                              0100     56 100     54 100      2  47244   1749                              0100     56 100     54 100      2  42452   1572                              0100     56 100     54 100      2  38989   1444                              0
+HTTP/1.1 400 Bad Request
+Content-Type: application/json; charset=utf-8
+Content-Length: 54
+Date: Thu, 03 Dec 2026 01:45:04 GMT
+Server: Python/3.13 aiohttp/3.14.5
+
+{"error": "Expected a JSON object with a value field"}
