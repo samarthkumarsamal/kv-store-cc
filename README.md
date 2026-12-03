@@ -7,7 +7,7 @@ A Python HTTP key-value store with SQLite persistence and reads served from memo
 | Goal | Where to start |
 | --- | --- |
 | Try the API and verify persistence | [Check the local store](#2-check-the-local-store) |
-| Run both benchmarks with Docker | [Quick benchmark runs](#quick-benchmark-runs) |
+| Choose a benchmark for Assignment 4 or the leaderboard | [Quick benchmark runs](#quick-benchmark-runs) |
 | Reproduce the cluster setup and measurements manually | [Scale from one active store to three](#4-scale-from-one-active-store-to-three) |
 | Inspect a result or fix a failed run | [Read the metrics](#read-the-metrics) · [Troubleshooting](#troubleshooting) |
 
@@ -15,9 +15,9 @@ A Python HTTP key-value store with SQLite persistence and reads served from memo
 
 | Run | Throughput (ops/s) | Mean latency (ms) |
 | --- | ---: | ---: |
-| Routing rerun, gateway | 2,539.3 | 1.173 |
-| Routing rerun, direct | 2,716.3 | 1.095 |
-| Pipeline rerun, depth 32 | 114,654.8 | 0.980 |
+| Routing rerun, gateway | 2,489.9 | 1.196 |
+| Routing rerun, direct | 2,583.7 | 1.150 |
+| Pipeline rerun, depth 32 | 112,880.3 | 0.986 |
 | Earlier pipeline run, depth 32 | 119,614.2 | 0.914 |
 
 The [routing rerun](reports/routing-rerun-kv-performance.txt) reports medians over five measured trials per route. Each trial used three workers for 300 writes and 300 verified reads. Both routes recorded 0.00% errors. The [pipeline rerun](reports/pipeline-rerun-kv-pipeline.txt) used two connections per store and verified 20,000 reads after 20,000 writes at each depth. Its depth 32 run reused keys from the earlier depths. The two benchmarks use different workloads.
@@ -60,39 +60,101 @@ python -m pip install -r requirements.txt
 
 ## Quick benchmark runs
 
-With Docker running and the Python environment active, use one launcher at a
-time from the project root. Both start a fresh cluster on host port 18130,
-display the results, and stop the cluster after success. Leave that port
-available while running either launcher.
+Both launchers are Windows Command Prompt batch files. Run them from the project root with Docker running and Python available. Run one at a time because both publish the gateway on host port 18130. Each starts a fresh Compose project, stops it after success, and replaces its own report. Copy the existing report first if you want to keep it.
 
-| Launcher | What it runs | Output |
+| Purpose | Which launcher to run | Which evidence to use |
 | --- | --- | --- |
-| [Routing benchmark](run-benchmark.cmd) | Five paired measurements through the gateway and directly to the stores using Requests | `reports/routing-rerun-kv-performance.txt` |
-| [Pipeline benchmark](run-pipeline.cmd) | Direct requests at depths 2, 8, and 32, with two connections per store | `reports/pipeline-rerun-kv-pipeline.txt` |
+| **Assignment 4** | [`run-benchmark.cmd`](run-benchmark.cmd) | [Routing report](reports/routing-rerun-kv-performance.txt). It exercises SET and verified GET across three stores and reports throughput, average latency, and error rate. |
+| **Leaderboard, if it accepts the pipeline workload** | [`run-pipeline.cmd`](run-pipeline.cmd) | [Pipeline report](reports/pipeline-rerun-kv-pipeline.txt). It measures throughput and latency with multiple requests in flight and records successful operation counts. |
+| **Leaderboard, if it requires the Assignment 4 workload** | [`run-benchmark.cmd`](run-benchmark.cmd) | [Routing report](reports/routing-rerun-kv-performance.txt), using the route and metrics specified by the course. |
+
+The pipeline workload uses direct routing, two connections per store, and 20,000 operations per phase. Its results apply to that workload. The launcher has no explicit error-rate column and stops on a failed request or incorrect value. Use its figures for leaderboard scoring only if the course accepts the workload and its reported metrics. The [Assignment 4 write-up](reports/assignment-4/routing-performance-report.md) explains the measurements and records the results.
+
+### Assignment 4 routing workflow
 
 ```cmd
 run-benchmark.cmd
+```
 
+```mermaid
+flowchart TD
+    A["Build the image and start three stores and the gateway"]
+    B["Activate all three stores in gateway membership"]
+    C["Warm up gateway and direct routing"]
+    D["Run five paired trials, alternating route order"]
+    E["Write median throughput, mean latency, and error rate"]
+    F["Save the routing report and stop Compose"]
+    A --> B --> C --> D --> E --> F
+```
+
+Each route completes 300 writes and 300 verified reads per trial with three workers. The client uses the same workload for both routes. The gateway forwards requests to their owners. The direct client uses the same consistent hash ring to contact each owner itself. The report shows five pairs and the median for each metric.
+
+### Leaderboard pipeline workflow
+
+```cmd
 run-pipeline.cmd
 ```
 
-Run the first line, wait for its results and cleanup, then run the second line. Each launcher builds the local image, waits for the stores to become healthy, and runs the client on the cluster's Docker network. The routing launcher activates all three stores in the gateway, warms up each route, and measures five pairs. The pipeline launcher sends requests directly to the stores, so it can run without changing gateway membership.
+```mermaid
+flowchart TD
+    A["Build the image and start three stores and the gateway"]
+    B["Connect directly to the stores using consistent hashing"]
+    C["Depth 2: populate 20,000 keys and verify the reads"]
+    D["Depth 8: rewrite the same keys and verify the reads"]
+    E["Depth 32: rewrite the same keys and verify the reads"]
+    F["Save the depth and phase results and stop Compose"]
+    A --> B --> C --> D --> E --> F
+```
 
-Each successful run replaces its own report with formatted tables. Copy a report elsewhere before rerunning if you want to keep it. The routing report should have five measured pairs with zero errors. The pipeline report should have rows for depths 2, 8, and 32, with 40,000 successful operations at each depth. These checks confirm the workload completed. Performance figures will vary by machine and run.
+The pipeline client bypasses the gateway, so this launcher can run without activating all three nodes in gateway membership. Each depth measures 20,000 writes and 20,000 verified reads. Depth limits the number of requests sent together on a connection before reading responses. The report separates the first run that populates keys from the runs that reuse them.
 
-You can stop here if you only want the benchmark reports. Use the manual steps below to test persistence, verify key migration, or run a specific client or pipeline configuration.
+If either launcher fails during a run, check its console output. The launcher prints the Compose status and cleanup commands for that project. See [troubleshooting](#troubleshooting) for port conflicts and startup failures.
 
 ## 2. Check the local store
 
-Start the server in one window. Its default address is `http://127.0.0.1:8080`.
+This walkthrough covers the first stage of the project. One Python process runs on your computer and answers HTTP requests. A *key* is a name such as `example-key`. A *value* is the piece of data stored under that name. The server reads values from memory and saves changes to a SQLite file so they survive a restart. This stage runs without Docker.
+
+### 2.1 Start the server
+
+Complete [the Python setup](#1-set-up-the-project). In your first Command Prompt, open the repository root, activate the virtual environment if needed, and run the server.
 
 ```cmd
-python -m kvstore.server --db data/local.sqlite
+venv\Scripts\activate.bat
+
+python -m kvstore.server --host 127.0.0.1 --port 8080 --db data/local.sqlite --log-file data/local-operations.log
 ```
 
-Wait for the server to print **Listening on 127.0.0.1:8080**. Leave that window open and use a second window for client commands.
+`127.0.0.1` is the address for your own computer. `8080` is the port the client connects to. The server creates the database and operation log under `data` if needed. Wait for **Listening on 127.0.0.1:8080**, then leave this window open.
 
-Open a second Command Prompt in the same project folder and activate the environment:
+### 2.2 Try one key by hand
+
+Open a second Command Prompt in the same repository folder and run the commands below, one at a time. Each command prints the HTTP status and response body.
+
+```cmd
+curl.exe -si -X PUT --json "{\"value\":\"hello\"}" http://127.0.0.1:8080/example-key
+
+curl.exe -si http://127.0.0.1:8080/example-key
+
+curl.exe -si -X DELETE http://127.0.0.1:8080/example-key
+
+curl.exe -si http://127.0.0.1:8080/example-key
+
+curl.exe -si -X PUT --json "{}" http://127.0.0.1:8080/example-key
+```
+
+| Request | Expected result |
+| --- | --- |
+| PUT a value | `200 OK` with `{"ok":true}`, ignoring whitespace |
+| GET the value | `200 OK` with `{"value":"hello"}` |
+| DELETE the key | `200 OK` with `{"ok":true}` |
+| GET the deleted key | `404 Not Found` with a JSON error |
+| PUT without a value | `400 Bad Request` with a JSON error |
+
+HTTP DELETE is the operation called DEL in the logs. The benchmark uses POST for its writes, which the server handles the same way as PUT.
+
+### 2.3 Run the benchmark and concurrency check
+
+In the second window, activate the Python environment and run both checks while the server is still running.
 
 ```cmd
 venv\Scripts\activate.bat
@@ -102,33 +164,33 @@ python kv_bench.py
 python -m benchmarks.verify_concurrency
 ```
 
-The benchmark should report 300 successful writes, 300 verified reads, and zero errors. The concurrency check exercises 80 writes and deletes against the same key. A delete can return 404 if the key is already absent.
+The benchmark uses three workers. SET writes 300 keys, then GET reads all 300 and compares every response with the expected value. A passing run shows `600 successful ops`, zero mismatches, and zero errors.
 
-### Try the HTTP API
+The concurrency check sends 80 PUT and DELETE requests against one separate key. Some deletes can return 404 if a previous request already removed it. Look for `PASS: all 80 concurrent operations returned valid results`. The exact order of requests can vary.
 
-Use a separate key for this example so the benchmark keys stay available for the restart check.
+### 2.4 Verify persistence after restart
 
-```cmd
-curl.exe -fsS -X PUT --json "{\"value\":\"hello\"}" http://127.0.0.1:8080/example-key
-
-curl.exe -fsS http://127.0.0.1:8080/example-key
-
-curl.exe -fsS -X DELETE http://127.0.0.1:8080/example-key
-
-curl.exe -si http://127.0.0.1:8080/example-key
-```
-
-The PUT and DELETE return an OK response. The first GET returns the JSON value you wrote. The final GET returns **404 Not Found** because the key was deleted. A JSON write without a value field returns **400 Bad Request**.
-
-### Verify that the values survive a restart
-
-For a restart check, stop the server with Ctrl+C, start it again with the same command and database, then run:
+1. In the server window, press **Ctrl+C** and wait for the command prompt to return.
+2. Restart the server with the same database and log paths from [step 2.1](#21-start-the-server). Wait for the listening message again.
+3. In the client window, run only the read phase before writing any new values.
 
 ```cmd
 python kv_bench.py get
 ```
 
-All 300 values should match before you issue new writes. Stop the local server before using port 8080 for Docker.
+A passing restart check shows **300 successful reads** with zero mismatches and zero errors. Running the full benchmark first would rewrite the keys and could hide a persistence problem.
+
+### 2.5 Check the operation log and stop the server
+
+In the client window, find the log entries for the example key.
+
+```cmd
+findstr /C:"example-key" data\local-operations.log
+```
+
+Each matching line shows the UTC timestamp, operation, key, and status. Look for successful PUT, GET, and DEL entries and the failed GET and PUT entries from the demo. Stop the server with **Ctrl+C** when finished, especially before using host port 8080 for Docker.
+
+The [standalone report](reports/assignment-1/single-server-report.md) explains the design and links the saved test results.
 
 ## 3. Check one Docker store
 

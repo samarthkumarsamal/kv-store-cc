@@ -1,50 +1,66 @@
 # Project Manifest
 
-Start with the [run guide](README.md) for setup, local usage, Docker deployment, and benchmark commands.
+This project runs a persistent HTTP key-value store on its own or as a Docker cluster with three stores. A client writes a value with SET, reads it with GET, and can delete it. In the cluster, consistent hashing assigns each key to one of the three stores. A client can send a request through the gateway or calculate the owner and send it directly.
 
-## Application and deployment
+## Start here
 
-| Component | Purpose |
+| If you want to… | Open this first |
 | --- | --- |
-| [Store server](kvstore/server.py) | Handles HTTP reads, writes, and deletes and logs their outcomes. |
-| [Persistent storage](kvstore/store.py) | Serves reads from memory, commits changes to SQLite, and reloads values at startup. |
-| [Commit queue](kvstore/commit_queue.py) | Groups durable mutations when batch commits are enabled. |
-| [HTTP support](kvstore/http_support.py) | Parses request keys and bodies and manages server startup and shutdown. |
-| [Consistent hash ring](kvstore/ring.py) | Finds the store that owns each key. |
-| [Cluster gateway](kvstore/gateway.py) | Routes requests and transfers keys when store membership changes. |
-| [Python dependencies](requirements.txt) | Pins the application, benchmark, and plotting libraries. |
-| [Docker image](deploy/Dockerfile) | Builds the image used by the standalone store and the cluster. |
-| [Docker Compose configuration](deploy/compose.yaml) | Runs three stores and a gateway with named volumes. |
-| [Docker exclusions](.dockerignore) · [Git exclusions](.gitignore) | Keep local environments, databases, and caches out of build contexts and version control as configured. |
+| Install the dependencies and run the project | [README setup](README.md#1-set-up-the-project) |
+| Verify the three-store deployment and benchmark | [Review the cluster benchmark](#review-the-cluster-benchmark) |
+| Reproduce the pipeline experiment | [README pipeline walkthrough](README.md#6-reproduce-the-pipeline-run) |
+| Find the evidence for persistence, migration, or performance | [Reports and evidence](#reports-and-evidence) |
+| Read the implementation | [Source file guide](#source-file-guide) |
 
-## Benchmark launchers
+## Review the cluster benchmark
 
-Both launchers create a fresh cluster and stop it after a successful run.
-They format results inside the launcher and save one report each.
+1. Inspect the [Compose configuration](deploy/compose.yaml). It starts three stores and a gateway. Each store listens on port `8080` inside the Docker network. The gateway is available on the host at `127.0.0.1:18130` by default.
+2. Read the [Assignment 4 report](reports/assignment-4/routing-performance-report.md) for the benchmark method and measured results.
+3. Follow the [README setup](README.md#1-set-up-the-project), then choose the launcher below. Both launchers are Windows batch files and run one at a time from the project root.
 
-| Launcher | Workload | Generated report |
+| Use case | Launcher | Saved evidence | Workflow |
+| --- | --- | --- | --- |
+| **Assignment 4** | [`run-benchmark.cmd`](run-benchmark.cmd) | [Routing report](reports/routing-rerun-kv-performance.txt). Five gateway/direct pairs and medians for throughput, average latency, and error rate. | [Routing workflow](README.md#assignment-4-routing-workflow) |
+| **Leaderboard, if the pipeline workload is accepted** | [`run-pipeline.cmd`](run-pipeline.cmd) | [Pipeline report](reports/pipeline-rerun-kv-pipeline.txt). Throughput, mean and p99 latency, and successful operations for depths 2, 8, and 32. | [Pipeline workflow](README.md#leaderboard-pipeline-workflow) |
+| **Leaderboard, if the Assignment 4 workload is required** | [`run-benchmark.cmd`](run-benchmark.cmd) | Use the routing report and follow the course's routing and reporting rules. | [Routing workflow](README.md#assignment-4-routing-workflow) |
+
+The routing benchmark writes 300 values and verifies 300 reads per trial. The pipeline benchmark writes 20,000 values and verifies 20,000 reads per depth. It reuses keys at depths 8 and 32 and stops if a request fails or a value differs. Its report omits an explicit error-rate field.
+
+## Reports and evidence
+
+| What to verify | Report | Evidence to open |
 | --- | --- | --- |
-| [Routing launcher](run-benchmark.cmd) | Five measured gateway and direct pairs with the Requests client | `reports/routing-rerun-kv-performance.txt` |
-| [Pipeline launcher](run-pipeline.cmd) | Direct requests at depths 2, 8, and 32 with two connections per store | `reports/pipeline-rerun-kv-pipeline.txt` |
+| The local server can write and read values, reload data after restart, and handle invalid requests. | [Standalone design and verification](reports/assignment-1/single-server-report.md) | [Benchmark](reports/assignment-1/standalone-benchmark.txt) · [Restart check](reports/assignment-1/restart-verification.txt) · [Concurrent operations](reports/assignment-1/same-key-concurrency-test.txt) · [Invalid payload response](reports/assignment-1/invalid-payload-response.txt) |
+| The SQLite database persists when a container is replaced and the same volume is mounted. | [Container deployment and persistence](reports/assignment-2/docker-deployment-report.md) | [Container benchmark](reports/assignment-2/docker-standalone-benchmark.txt) · [Replacement read check](reports/assignment-2/container-replacement-verification.txt) |
+| The gateway moves keys as active membership grows, and the existing values remain readable. | [Cluster design and scaling](reports/assignment-3/cluster-scaling-report.md) | [One to two stores](reports/assignment-3/docker-1-to-2-migration-check.txt) · [Two to three stores](reports/assignment-3/docker-2-to-3-migration-check.txt) · [Scaling summary](reports/assignment-3/scaling-summary.csv) · [Throughput chart](reports/assignment-3/plots/throughput.png) · [Latency chart](reports/assignment-3/plots/latency.png) |
+| The same SET and GET workload can run through the gateway and directly against the stores. | [Routing methods and results](reports/assignment-4/routing-performance-report.md) | [Five paired trials from the report](reports/assignment-4/docker-routing-trials.txt) · [Later routing rerun](reports/routing-rerun-kv-performance.txt) |
+| Write batching changes throughput and response time. | [Commit tuning notes](reports/assignment-4/commit-tuning-results.md) | [Tuning trial CSVs](reports/assignment-4/tuning/) |
 
-## Benchmarks and verification
+Each key has one owner. If a store goes offline, its keys are unavailable until it returns.
 
-| Component | Purpose |
+## Source file guide
+
+### Store and deployment
+
+| File | What it does |
 | --- | --- |
-| [Benchmark client](kv_bench.py) | Writes values, verifies reads, and reports throughput, latency, and errors. |
-| [Concurrency check](benchmarks/verify_concurrency.py) | Exercises concurrent writes and deletes against one key. |
-| [Scaling runner](benchmarks/run_scaling.py) | Measures one, two, and three active stores and verifies existing values after each membership change. |
-| [Plot generator](benchmarks/plot_results.py) | Reads scaling logs and produces one summary CSV and two charts. |
-| [Routing comparison](benchmarks/compare_routing.py) | Runs paired gateway and direct measurements using the same workload. |
-| [Prepared HTTP client](benchmarks/prepared_http.py) | Builds benchmark requests and reuses HTTP connections. |
-| [Pipeline benchmark](benchmarks/pipeline_bench.py) | Sends batches to the three stores and verifies each read. See the [pipeline run and recorded results](README.md#6-reproduce-the-pipeline-run). |
-| [Commit queue tests](tests/test_commit_queue.py) | Check mutation ordering, batch flushes, and rollback. |
+| [Store server](kvstore/server.py) | Accepts HTTP reads, writes, and deletes. Validates input and logs operation results. |
+| [SQLite storage](kvstore/store.py) | Serves reads from memory, persists changes in SQLite, and loads values at startup. |
+| [Gateway](kvstore/gateway.py) | Finds the owner of each key, forwards requests, and moves keys when active membership changes. |
+| [Consistent hash ring](kvstore/ring.py) | Maps a key to the same store in the gateway and the direct benchmark client. |
+| [HTTP support](kvstore/http_support.py) | Parses keys and request bodies and handles server startup and shutdown. |
+| [Commit queue](kvstore/commit_queue.py) | Groups writes and deletes when batch commits are enabled. |
+| [Docker image](deploy/Dockerfile) · [Compose configuration](deploy/compose.yaml) | Build the application image and define the store containers, gateway, ports, and named volumes. |
+| [Python dependencies](requirements.txt) | Pins libraries used by the server, benchmarks, and plotting tools. |
+| [Docker exclusions](.dockerignore) · [Git exclusions](.gitignore) | Keep generated files out of builds and commits according to their respective rules. |
 
-## Recorded reports and evidence
+### Benchmarks, plots, and tests
 
-| Topic | Report | Evidence |
-| --- | --- | --- |
-| Standalone store | [Design and verification](reports/assignment-1/single-server-report.md) | [Benchmark](reports/assignment-1/standalone-benchmark.txt) · [Restart check](reports/assignment-1/restart-verification.txt) · [Concurrent operations](reports/assignment-1/same-key-concurrency-test.txt) · [Invalid payload response](reports/assignment-1/invalid-payload-response.txt) |
-| Docker deployment | [Container design and persistence](reports/assignment-2/docker-deployment-report.md) | [Container benchmark](reports/assignment-2/docker-standalone-benchmark.txt) · [Container replacement check](reports/assignment-2/container-replacement-verification.txt) |
-| Cluster scaling | [Hashing, migration, and scaling](reports/assignment-3/cluster-scaling-report.md) | [Scaling summary](reports/assignment-3/scaling-summary.csv) · [Benchmark logs and migration checks](reports/assignment-3/) · [Throughput and latency charts](reports/assignment-3/plots/) |
-| Routing performance | [Gateway and direct routing](reports/assignment-4/routing-performance-report.md) | [Five measured routing pairs](reports/assignment-4/docker-routing-trials.txt) |
+| File | What it does |
+| --- | --- |
+| [Benchmark client](kv_bench.py) | Runs SET and verified GET against one endpoint or three stores. Reports throughput, latency, and errors. |
+| [Routing comparison](benchmarks/compare_routing.py) | Runs gateway and direct routing with the same workload and alternates their order across five measured pairs. |
+| [Pipeline benchmark](benchmarks/pipeline_bench.py) · [Prepared HTTP helper](benchmarks/prepared_http.py) | Prepare HTTP requests, send them on persistent connections, and verify the read responses. |
+| [Concurrency check](benchmarks/verify_concurrency.py) | Interleaves writes and deletes to one key and checks the operation results. |
+| [Native scaling runner](benchmarks/run_scaling.py) · [Plot generator](benchmarks/plot_results.py) | Run scaling checks with local Python processes or read Docker measurement logs to produce a summary CSV and charts. |
+| [Commit tuner](benchmarks/tune.py) · [Commit queue tests](tests/test_commit_queue.py) | Compare commit settings and test batch ordering, flushing, and rollback. |
