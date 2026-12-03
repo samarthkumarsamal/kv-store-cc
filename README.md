@@ -84,49 +84,15 @@ You can stop here if you only want the benchmark reports. Use the manual steps b
 
 ## 2. Check the local store
 
-This walkthrough covers the first stage of the project. One Python process runs on your computer and answers HTTP requests. A *key* is a name such as `example-key`. A *value* is the piece of data stored under that name. The server reads values from memory and saves changes to a SQLite file so they survive a restart. This stage runs without Docker.
-
-### 2.1 Start the server
-
-Complete [the Python setup](#1-set-up-the-project). In your first Command Prompt, open the repository root, activate the virtual environment if needed, and run the server.
+Start the server in one window. Its default address is `http://127.0.0.1:8080`.
 
 ```cmd
-venv\Scripts\activate.bat
-
-python -m kvstore.server --host 127.0.0.1 --port 8080 --db data/local.sqlite --log-file data/local-operations.log
+python -m kvstore.server --db data/local.sqlite
 ```
 
-`127.0.0.1` is the address for your own computer. `8080` is the port the client connects to. The server creates the database and operation log under `data` if needed. Wait for **Listening on 127.0.0.1:8080**, then leave this window open.
+Wait for the server to print **Listening on 127.0.0.1:8080**. Leave that window open and use a second window for client commands.
 
-### 2.2 Try one key by hand
-
-Open a second Command Prompt in the same repository folder and run the commands below, one at a time. Each command prints the HTTP status and response body.
-
-```cmd
-curl.exe -si -X PUT --json "{\"value\":\"hello\"}" http://127.0.0.1:8080/example-key
-
-curl.exe -si http://127.0.0.1:8080/example-key
-
-curl.exe -si -X DELETE http://127.0.0.1:8080/example-key
-
-curl.exe -si http://127.0.0.1:8080/example-key
-
-curl.exe -si -X PUT --json "{}" http://127.0.0.1:8080/example-key
-```
-
-| Request | Expected result |
-| --- | --- |
-| PUT a value | `200 OK` with `{"ok":true}`, ignoring whitespace |
-| GET the value | `200 OK` with `{"value":"hello"}` |
-| DELETE the key | `200 OK` with `{"ok":true}` |
-| GET the deleted key | `404 Not Found` with a JSON error |
-| PUT without a value | `400 Bad Request` with a JSON error |
-
-HTTP DELETE is the operation called DEL in the logs. The benchmark uses POST for its writes, which the server handles the same way as PUT.
-
-### 2.3 Run the benchmark and concurrency check
-
-In the second window, activate the Python environment and run both checks while the server is still running.
+Open a second Command Prompt in the same project folder and activate the environment:
 
 ```cmd
 venv\Scripts\activate.bat
@@ -136,33 +102,33 @@ python kv_bench.py
 python -m benchmarks.verify_concurrency
 ```
 
-The benchmark uses three workers. SET writes 300 keys, then GET reads all 300 and compares every response with the expected value. A passing run shows `600 successful ops`, zero mismatches, and zero errors.
+The benchmark should report 300 successful writes, 300 verified reads, and zero errors. The concurrency check exercises 80 writes and deletes against the same key. A delete can return 404 if the key is already absent.
 
-The concurrency check sends 80 PUT and DELETE requests against one separate key. Some deletes can return 404 if a previous request already removed it. Look for `PASS: all 80 concurrent operations returned valid results`. The exact order of requests can vary.
+### Try the HTTP API
 
-### 2.4 Verify persistence after restart
+Use a separate key for this example so the benchmark keys stay available for the restart check.
 
-1. In the server window, press **Ctrl+C** and wait for the command prompt to return.
-2. Restart the server with the same database and log paths from [step 2.1](#21-start-the-server). Wait for the listening message again.
-3. In the client window, run only the read phase before writing any new values.
+```cmd
+curl.exe -fsS -X PUT --json "{\"value\":\"hello\"}" http://127.0.0.1:8080/example-key
+
+curl.exe -fsS http://127.0.0.1:8080/example-key
+
+curl.exe -fsS -X DELETE http://127.0.0.1:8080/example-key
+
+curl.exe -si http://127.0.0.1:8080/example-key
+```
+
+The PUT and DELETE return an OK response. The first GET returns the JSON value you wrote. The final GET returns **404 Not Found** because the key was deleted. A JSON write without a value field returns **400 Bad Request**.
+
+### Verify that the values survive a restart
+
+For a restart check, stop the server with Ctrl+C, start it again with the same command and database, then run:
 
 ```cmd
 python kv_bench.py get
 ```
 
-A passing restart check shows **300 successful reads** with zero mismatches and zero errors. Running the full benchmark first would rewrite the keys and could hide a persistence problem.
-
-### 2.5 Check the operation log and stop the server
-
-In the client window, find the log entries for the example key.
-
-```cmd
-findstr /C:"example-key" data\local-operations.log
-```
-
-Each matching line shows the UTC timestamp, operation, key, and status. Look for successful PUT, GET, and DEL entries and the failed GET and PUT entries from the demo. Stop the server with **Ctrl+C** when finished, especially before using host port 8080 for Docker.
-
-The [standalone report](reports/assignment-1/single-server-report.md) explains the design and links the saved test results.
+All 300 values should match before you issue new writes. Stop the local server before using port 8080 for Docker.
 
 ## 3. Check one Docker store
 
