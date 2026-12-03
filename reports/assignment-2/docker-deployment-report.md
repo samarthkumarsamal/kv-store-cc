@@ -1,24 +1,56 @@
-# Assignment 2 · Dockerized Key Value Store
+# Assignment 2 · Dockerized Key-Value Store
 
-## Image and startup
+## Image design
 
-The image starts from `python:3.11-slim`. It installs pinned versions of `aiohttp` and `uvloop` before copying the source, which lets Docker reuse the dependency layer when the application changes. The build context excludes local environments, caches, databases, and reports.
+| Requirement | Implementation |
+| --- | --- |
+| Lightweight Linux image with Python | `python:3.11-slim` supplies Python in a compact Linux base. |
+| Application files | The build uses the repository root as its context. `COPY kvstore/ ./kvstore/` adds the application under `/app`. Build exclusions keep virtual environments, local databases, caches, and reports out of the context. |
+| Dependencies | The image installs pinned versions of `aiohttp` and `uvloop` before copying the source, which lets Docker reuse the dependency layer after a source change. |
+| Port exposure | The server binds to `0.0.0.0:8080` inside the container and the image declares `EXPOSE 8080`. The recorded run published it at `127.0.0.1:18110` on the host. |
+| Automatic startup | The image's `CMD` runs `python -m kvstore.server --db /data/store.sqlite` as the regular user `kv`. |
 
-The container starts the server automatically under a regular user account. Inside the container, the server listens on port `8080` and writes the SQLite database to `/data/store.sqlite`. The host client connected to `127.0.0.1:18110`, which Docker mapped to port `8080` in the container.
+[Dockerfile](../../deploy/Dockerfile) · [Build exclusions](../../.dockerignore)
 
-## Container replacement
+## Run and verify
 
-I ran the full benchmark against the first container, then stopped it and started a new container with the same named volume mounted at `/data`. The replacement had a different name and container ID. I ran the read phase before issuing any new writes. All 300 values matched, confirming that the data survived container replacement.
+From the project root, build the image and start the server on host port 18110. Run the benchmark once the container log shows that the server is listening.
 
-## Benchmark results
+```cmd
+docker build -t key-value-store:local -f deploy/Dockerfile .
 
-| Phase | Successful operations | Throughput (ops/s) | Mean (ms) | p99 (ms) | Error rate |
+docker run -d --name kv-a2-store -p 127.0.0.1:18110:8080 -v kv-a2-data:/data key-value-store:local
+
+docker logs kv-a2-store
+
+python kv_bench.py --url http://127.0.0.1:18110
+```
+
+To verify persistence, stop the first container and start a replacement on the same host port with the same volume. Wait for the listening message again before running the read-only phase.
+
+```cmd
+docker stop kv-a2-store
+
+docker run -d --name kv-a2-replacement -p 127.0.0.1:18110:8080 -v kv-a2-data:/data key-value-store:local
+
+docker logs kv-a2-replacement
+
+python kv_bench.py get --url http://127.0.0.1:18110
+
+docker stop kv-a2-replacement
+```
+
+The named volume addresses the main persistence issue. Replacing the container creates a new writable layer, while mounting the same volume at `/data` gives the replacement access to the existing SQLite database.
+
+## Results
+
+| Phase | Successful operations | Throughput (ops/s) | Mean latency (ms) | p99 (ms) | Error rate |
 | --- | ---: | ---: | ---: | ---: | ---: |
 | Write | 300 | 1,117.6 | 2.67 | 4.58 | 0.00% |
-| Read | 300 | 2,157.9 | 1.38 | 2.10 | 0.00% |
+| Verified read | 300 | 2,157.9 | 1.38 | 2.10 | 0.00% |
 | Combined | 600 | 1,472.6 | 2.026 | Unreported | 0.00% |
-| Read after replacement | 300 | 2,219.4 | 1.342 | 2.03 | 0.00% |
+| Verified read after replacement | 300 | 2,219.4 | 1.342 | 2.03 | 0.00% |
 
-The standalone Assignment 1 run reached 2,348.8 ops/s at 1.270 ms mean latency. This Docker run reached 1,472.6 ops/s at 2.026 ms. Each setup was measured once. The network path, storage, and runtime differed together. The combined benchmark log reports the mean and the phase p99 values.
+The replacement verified all 300 values before any new writes. The standalone and container runs each had one measured trial, and their network paths, storage, and runtimes differed. The figures describe those runs.
 
-**Evidence.** [Image build definition](../../deploy/Dockerfile) · [Full container benchmark](docker-standalone-benchmark.txt) · [Read verification after container replacement](container-replacement-verification.txt)
+[Full container benchmark](docker-standalone-benchmark.txt) · [Replacement verification](container-replacement-verification.txt) · [Docker walkthrough](../../README.md#3-check-one-docker-store)
