@@ -1,52 +1,21 @@
 # Assignment 1 · Standalone Key Value Store
 
-The store provides an HTTP interface for writing, reading, and deleting values. It was tested on Windows with Python 3.13.
+## Design
 
-## Design Decisions and Justification
-
-A single aiohttp process serves PUT, GET, and DELETE. It stores values in a dictionary for direct access by key. JSON supports both simple and structured values through the same interface. Periodic snapshots preserve data while keeping disk writes outside the normal request path.
+I used one aiohttp process and a Python dictionary. The dictionary gives the server direct access to each key, and the HTTP interface accepts JSON values through PUT, GET, and DELETE. Periodic snapshots let the store recover data after a restart without writing a snapshot for every request.
 
 ## Implementation Challenges
 
-**Concurrent requests.** Each dictionary mutation completes before the event loop can switch to another request.
+Each dictionary mutation completes without yielding to the event loop. This matters when two requests target the same key. To avoid leaving a partial snapshot, the server writes to a temporary file and then replaces the active snapshot.
 
-**Snapshot integrity.** The server writes a temporary snapshot before replacing the active file, so an interrupted write cannot leave the active file partially written.
+## Demo and Results
 
-## Windows CMD Demo
+Follow the [standalone commands](../README.md#run-the-standalone-store) to start the server and test the API. PUT, GET, and DELETE each returned HTTP 200. The final GET returned HTTP 404 because the key had been deleted.
 
-**Window 1 · Start the server**
+On Windows with Python 3.13, the benchmark completed **600 of 600 operations** at **11,272.6 ops/s** with **0.263 ms** mean latency. After a graceful restart, all **300 values** were readable at **11,025.7 ops/s** with **0.268 ms** mean latency. Both runs had zero errors and zero value mismatches.
 
-Run these commands from the repository root. If `venv` already exists, skip the first command. Leave the server running.
+In a separate concurrency check, eight PUT requests to one key succeeded. Exactly one of eight DELETE requests succeeded, and the final GET returned HTTP 404.
 
-```cmd
-python -m venv venv
-venv\Scripts\activate
-python -m pip install -r requirements.txt
-python kv_store.py
-```
+## Assumptions and Future Work
 
-**Window 2 · Verify the API**
-
-Run each request in order.
-
-```cmd
-set "URL=http://127.0.0.1:8080"
-curl.exe -i -X PUT -H "Content-Type: application/json" -d "{\"value\":\"hello\"}" %URL%/demo
-curl.exe -i %URL%/demo
-curl.exe -i -X DELETE %URL%/demo
-curl.exe -i %URL%/demo
-```
-
-PUT, GET, and DELETE should each return HTTP 200. The first GET returns `hello`. The GET after deletion returns HTTP 404.
-
-## Verification Results
-
-The API returned HTTP 200 for PUT, GET, and DELETE, followed by HTTP 404 for a read of the deleted key. The benchmark completed 600 requests without errors or mismatches. All eight concurrent writes succeeded, and exactly one of eight concurrent deletes succeeded. After a graceful restart, all 300 benchmark reads returned the expected values.
-
-## Assumptions
-
-One server process owns the dictionary, and the dataset fits in memory. Keys are nonempty URL path segments, values are valid JSON, and the snapshot directory is writable. An abrupt stop can lose changes made since the last completed snapshot.
-
-## Future Improvements
-
-An append only log could recover writes made between snapshots. Key expiration or a configurable memory limit would help control memory use as the dataset grows.
+The data fits in memory, one process owns it, and the data directory is writable. A sudden stop can lose writes made since the last snapshot. A write log could recover those changes, and key expiration could help limit memory use.
