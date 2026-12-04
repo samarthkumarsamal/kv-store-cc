@@ -122,6 +122,18 @@ set "COMPOSE_PROJECT_NAME="
 
 Both reproduction commands write under `results\local` to preserve the submitted evidence. Choose a new output filename for each repeat. The plotter saves both charts next to the scaling CSV. The terminal reports median combined throughput, while the charts average the five SET and GET trial results separately.
 
+## Scaling results
+
+Across five trials, median combined throughput rose from **22,668.7 ops/s** with one active node to **52,135.7 ops/s** with three. Median trial mean latency fell from **1.408 ms** to **0.611 ms**.
+
+### Throughput
+
+![SET and GET throughput for one, two, and three active nodes](results/throughput.png)
+
+### Latency
+
+![Mean and p99 latency for SET and GET across one, two, and three active nodes](results/latency.png)
+
 ## Reports and evidence
 
 | Report | What it covers |
