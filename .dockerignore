@@ -1,14 +1,5 @@
-# Local Python environments
-venv/
-.venv/
-
-# Generated Python files
-**/__pycache__/
-**/*.py[cod]
-
-# Local databases and benchmark outputs
-data/
-reports/
-
-# Git metadata
-.git/
+*
+!Dockerfile
+!requirements.txt
+!kv_store.py
+!router.py

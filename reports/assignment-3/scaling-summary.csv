@@ -1,4 +1,0 @@
-stores,set_ops_per_sec,set_avg_ms,set_p99_ms,get_ops_per_sec,get_avg_ms,get_p99_ms,combined_ops_per_sec
-1,1059.4,2.82,4.13,1803.9,1.65,2.23,1334.8
-2,1505.9,1.98,2.91,1952.1,1.53,2.41,1700.2
-3,1439.0,2.08,2.87,1861.4,1.6,2.67,1623.1

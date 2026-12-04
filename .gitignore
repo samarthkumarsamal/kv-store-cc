@@ -1,5 +1,9 @@
-/venv/
-/.venv/
-/data/
+.venv/
+venv/
 __pycache__/
 *.py[cod]
+.DS_Store
+.env
+server.log*
+kv_snapshot.json*
+results/local/

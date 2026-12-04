@@ -1,9 +1,0 @@
-Running get phase on 300 keys with 3 threads...
-
-Final Results:
-GET: ok=300 mismatch=0 error=0 time=0.17s throughput=1804.0 ops/s avg=1.65 ms p99=2.89 ms
-GET error rate: 0.00% (0/300)
-TOTAL: 300 successful ops in 0.17s (1804.0 ops/s)
-Combined average latency: 1.65 ms
-Combined error rate: 0.00% (0/300)
-{"attempts": 300, "successful": 300, "errors": 0, "mismatches": 0, "throughput": 1804.041413567218, "avg_ms": 1.6547979999874467, "error_rate_pct": 0.0}
