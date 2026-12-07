@@ -1,13 +1,15 @@
 """Standalone HTTP key-value server with one asyncio event loop per shard."""
 
 import asyncio
+import gc
 import hmac
 import json
 import logging
 import os
 import queue
+import threading
 import time
-from logging.handlers import QueueHandler, QueueListener, RotatingFileHandler
+from logging.handlers import QueueHandler, RotatingFileHandler
 from pathlib import Path
 
 from aiohttp import web
@@ -24,19 +26,65 @@ SNAPSHOT_LOCK = web.AppKey("snapshot_lock", asyncio.Lock)
 OPERATIONS = web.AppKey("operation_records", queue.SimpleQueue)
 
 
-class OperationLogListener(QueueListener):
-    def handle(self, entry):
-        if isinstance(entry, tuple):
-            timestamp, operation, key, status = entry
-            record = logging.LogRecord(
-                "kv_store", logging.INFO, __file__, 0,
-                "%s key=%r status=%d", (operation, key, status), None,
-            )
-            # Log when the operation completed, even if the writer was busy.
-            record.created = timestamp
-            record.msecs = (timestamp % 1) * 1000
-            entry = record
-        super().handle(entry)
+class OperationLogWriter(threading.Thread):
+    """Writes queued operations to the log file in batches.
+
+    Producing a LogRecord and formatting it for every operation cost more than serving the
+    request. This thread formats the same text with plain string operations and writes one
+    batch at a time. Other records (such as exceptions) still go through the log handler.
+    """
+
+    BATCH = 2000
+    STOP = object()
+
+    def __init__(self, records, handler):
+        super().__init__(name="operation-log", daemon=True)
+        self.records = records
+        self.handler = handler
+        self.second = None
+        self.prefix = ""
+
+    def stop(self):
+        self.records.put(self.STOP)
+        self.join()
+
+    def stamp(self, timestamp):
+        seconds = int(timestamp)
+        if seconds != self.second:
+            self.second = seconds
+            self.prefix = time.strftime("%Y-%m-%d %H:%M:%S", time.localtime(seconds))
+        return f"{self.prefix},{int((timestamp - seconds) * 1000):03d}"
+
+    def run(self):
+        records, handler = self.records, self.handler
+        done = False
+        while not done:
+            batch = [records.get()]
+            while len(batch) < self.BATCH:
+                try:
+                    batch.append(records.get_nowait())
+                except queue.Empty:
+                    break
+            lines = []
+            for entry in batch:
+                if entry is self.STOP:
+                    done = True
+                elif isinstance(entry, tuple):
+                    timestamp, operation, key, status = entry
+                    lines.append(f"{self.stamp(timestamp)} INFO {operation} key={key!r} status={status}\n")
+                else:
+                    handler.handle(entry)
+            if lines:
+                handler.acquire()
+                try:
+                    if handler.stream is None:
+                        handler.stream = handler._open()
+                    handler.stream.write("".join(lines))
+                    handler.flush()
+                    if handler.maxBytes and handler.stream.tell() >= handler.maxBytes:
+                        handler.doRollover()
+                finally:
+                    handler.release()
 
 
 OPERATION_NAMES = {"POST": "PUT", "DELETE": "DEL"}
@@ -68,7 +116,7 @@ async def handle_key(request):
         status, body = 400, INVALID_KEY
     elif method in {"POST", "PUT"}:
         try:
-            payload = await request.json()
+            payload = json.loads(await request.read())
         except (ValueError, LookupError):
             payload = None
         except web.HTTPRequestEntityTooLarge:
@@ -88,7 +136,7 @@ async def handle_key(request):
         body = DELETE_OK
     else:
         request.app[OPERATIONS].put((time.time(), operation, key, status))
-        return web.json_response({"value": store[key]})
+        return fixed_response(json.dumps({"value": store[key]}).encode(), 200)
 
     request.app[OPERATIONS].put((time.time(), operation, key, status))
     return fixed_response(body, status)
@@ -142,7 +190,7 @@ async def persistence(app):
     )
     handler.setFormatter(logging.Formatter("%(asctime)s %(levelname)s %(message)s"))
     records = app[OPERATIONS]
-    listener = OperationLogListener(records, handler)
+    listener = OperationLogWriter(records, handler)
     logger = app[LOGGER]
     queued = QueueHandler(records)
     logger.addHandler(queued)
@@ -210,6 +258,8 @@ def server_event_loop():
 
 
 if __name__ == "__main__":
+    # The store holds only strings and numbers, so collections rarely free anything. Run them less often.
+    gc.set_threshold(50000, 20, 20)
     web.run_app(
         create_app(),
         host=os.getenv("HOST", "127.0.0.1"),
