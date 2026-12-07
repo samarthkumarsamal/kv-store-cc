@@ -107,7 +107,7 @@ docker compose down
 set "COMPOSE_PROJECT_NAME="
 ```
 
-Each trial writes 12,000 keys and reads them back. Compare the combined throughput across the five trials and report the mean latency and error rate from the fastest trial. The submitted run reached **55,107.5 ops/s** at **0.578 ms** mean latency with **0.00%** errors.
+Each trial writes 12,000 keys and reads them back. Compare the combined throughput across the five trials and report the mean latency and error rate from the fastest trial. The fastest trial of the optimized node reached **101,245.8 ops/s** at **0.314 ms** mean latency with **0.00%** errors.
 
 ## Reproduce the scaling charts
 
@@ -126,7 +126,9 @@ Both reproduction commands write under `results\local` to preserve the submitted
 
 ## Scaling results
 
-Across five trials, median combined throughput rose from **22,668.7 ops/s** with one active node to **52,135.7 ops/s** with three. Median trial mean latency fell from **1.408 ms** to **0.611 ms**.
+Across five trials, median combined throughput rose from **45,466.8 ops/s** with one active node to **98,918.4 ops/s** with three. Median trial mean latency fell from **0.701 ms** to **0.321 ms**.
+
+These numbers were measured on an Apple Silicon Mac running Docker Desktop, which runs the containers as Linux on ARM. Other machines will give different numbers. The charts, `results/results.csv` and `results/three-node.csv` all come from the optimized node.
 
 ### Throughput
 
