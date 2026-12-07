@@ -14,6 +14,8 @@ python -m pip install -r requirements.txt
 
 Create the environment once. In each new CMD window, open the project folder and activate it again. The Docker image supplies uvloop for the benchmark.
 
+The same install also adds matplotlib, which only the chart script uses. It is left out of the Docker image because it doesn't build there on Apple Silicon, and the containers don't need it. On a Linux computer the install skips it too, so run `python -m pip install matplotlib==3.10.8` before `plot_results.py`.
+
 ## Run the standalone store
 
 Start the server in the first CMD window. The temporary data folder starts the test with an empty store.
