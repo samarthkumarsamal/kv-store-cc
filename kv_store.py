@@ -35,6 +35,7 @@ class OperationLogWriter(threading.Thread):
     """
 
     BATCH = 2000
+    DELAY = float(os.environ.get("KV_LOG_DELAY", "0.005"))
     STOP = object()
 
     def __init__(self, records, handler):
@@ -60,6 +61,8 @@ class OperationLogWriter(threading.Thread):
         done = False
         while not done:
             batch = [records.get()]
+            if self.DELAY:
+                time.sleep(self.DELAY)   # let more entries pile up so each wake-up writes more
             while len(batch) < self.BATCH:
                 try:
                     batch.append(records.get_nowait())

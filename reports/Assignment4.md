@@ -2,7 +2,7 @@
 
 ## Benchmark Design
 
-The benchmark client uses consistent hashing to send each key directly to one of three storage nodes. The client runs inside the Docker network and reuses HTTP connections. I used the lean client with uvloop and concurrency 32 for the submitted run.
+The benchmark client uses consistent hashing to send each key directly to one of three storage nodes. The client runs inside the Docker network and reuses HTTP connections. I used the protocol client with uvloop and concurrency 32 for the submitted run.
 
 Each trial sends 12,000 SET requests, then 12,000 GET requests. The benchmark checks that all three nodes receive requests and that every GET returns the expected value. The [README](../README.md#reproduce-the-three-node-leaderboard-run) includes the exact command.
 
@@ -10,13 +10,13 @@ Each trial sends 12,000 SET requests, then 12,000 GET requests. The benchmark ch
 
 | Trial | Combined throughput (ops/s) | Mean latency (ms) | Error rate |
 | ---: | ---: | ---: | ---: |
-| 1 | 95,629.7 | 0.332 | 0.00% |
-| 2 | 94,277.7 | 0.337 | 0.00% |
-| 3 | 100,385.9 | 0.317 | 0.00% |
-| **4** | **101,245.8** | **0.314** | **0.00%** |
-| 5 | 87,847.5 | 0.362 | 0.00% |
+| 1 | 119,232.1 | 0.267 | 0.00% |
+| 2 | 117,879.7 | 0.270 | 0.00% |
+| 3 | 120,718.9 | 0.263 | 0.00% |
+| **4** | **122,159.4** | **0.260** | **0.00%** |
+| 5 | 118,200.9 | 0.269 | 0.00% |
 
-**Trial 4 is the leaderboard result.** Median throughput across the five trials was 95,629.7 ops/s. All 120,000 requests completed successfully, with zero value mismatches. [Raw benchmark CSV](../results/three-node.csv)
+**Trial 4 is the leaderboard result.** Median throughput across the five trials was 119,232.1 ops/s. All 120,000 requests completed successfully, with zero value mismatches. [Raw benchmark CSV](../results/three-node.csv)
 
 These trials ran the optimized node on an Apple Silicon Mac with Docker Desktop, on a freshly started cluster.
 

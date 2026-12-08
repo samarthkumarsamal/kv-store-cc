@@ -102,12 +102,12 @@ The professor allows direct requests to the storage nodes and scores the best tr
 ```cmd
 set "COMPOSE_PROJECT_NAME=kv-benchmark-%RANDOM%"
 docker compose up --build -d --wait
-python run_benchmarks.py --nodes 3 --keys 12000 --concurrency 32 --runs 5 --uvloop --client lean --out results\local\three-node.csv
+python run_benchmarks.py --nodes 3 --keys 12000 --concurrency 32 --runs 5 --uvloop --client protocol --out results\local\three-node.csv
 docker compose down
 set "COMPOSE_PROJECT_NAME="
 ```
 
-Each trial writes 12,000 keys and reads them back. Compare the combined throughput across the five trials and report the mean latency and error rate from the fastest trial. The fastest trial of the optimized node reached **101,245.8 ops/s** at **0.314 ms** mean latency with **0.00%** errors.
+Each trial writes 12,000 keys and reads them back. Compare the combined throughput across the five trials and report the mean latency and error rate from the fastest trial. The fastest trial of the optimized node reached **122,159.4 ops/s** at **0.260 ms** mean latency with **0.00%** errors.
 
 ## Reproduce the scaling charts
 
@@ -116,7 +116,7 @@ Start a fresh Compose project for the scaling run. This command uses the same be
 ```cmd
 set "COMPOSE_PROJECT_NAME=kv-scaling-%RANDOM%"
 docker compose up --build -d --wait
-python run_benchmarks.py --nodes 1 2 3 --keys 12000 --concurrency 32 --runs 5 --uvloop --client lean --out results\local\scaling.csv
+python run_benchmarks.py --nodes 1 2 3 --keys 12000 --concurrency 32 --runs 5 --uvloop --client protocol --out results\local\scaling.csv
 python plot_results.py results\local\scaling.csv
 docker compose down
 set "COMPOSE_PROJECT_NAME="
@@ -126,9 +126,9 @@ Both reproduction commands write under `results\local` to preserve the submitted
 
 ## Scaling results
 
-Across five trials, median combined throughput rose from **45,466.8 ops/s** with one active node to **98,918.4 ops/s** with three. Median trial mean latency fell from **0.701 ms** to **0.321 ms**.
+Across five trials, median combined throughput rose from **47,163.4 ops/s** with one active node to **120,457.8 ops/s** with three. Median trial mean latency fell from **0.676 ms** to **0.264 ms**.
 
-These numbers were measured on an Apple Silicon Mac running Docker Desktop, which runs the containers as Linux on ARM. Other machines will give different numbers. The charts, `results/results.csv` and `results/three-node.csv` all come from the optimized node.
+These numbers were measured on an Apple Silicon Mac running Docker Desktop, which runs the containers as Linux on ARM. Other machines will give different numbers. The charts, `results/results.csv` and `results/three-node.csv` all come from the optimized node, run with the `protocol` client. The node writes its log in batches and waits 5 ms between batches (`KV_LOG_DELAY`), so after a sudden crash its log can miss the last few milliseconds of lines.
 
 ### Throughput
 
