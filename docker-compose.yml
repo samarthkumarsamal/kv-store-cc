@@ -6,6 +6,7 @@ x-node: &node
   environment:
     KV_MEMBERSHIP_TOKEN: ${KV_MEMBERSHIP_TOKEN:-}
     KV_LOG_DELAY: ${KV_LOG_DELAY:-0.005}
+    KV_SERVER: ${KV_SERVER:-aiohttp}
   healthcheck:
     test: ["CMD", "python", "-c", "import socket; socket.create_connection(('127.0.0.1', 8080), 2)"]
     interval: 2s
