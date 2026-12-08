@@ -29,6 +29,7 @@ MEMBERSHIP_TOKEN = web.AppKey("membership_token", bytes)
 SNAPSHOT_LOCK = web.AppKey("snapshot_lock", asyncio.Lock)
 
 OPERATIONS = web.AppKey("operation_records", queue.SimpleQueue)
+ENABLE_LOGS = os.environ.get("KV_ENABLE_LOGS", "1") != "0"
 
 
 class OperationLogWriter(threading.Thread):
@@ -129,7 +130,8 @@ async def handle_key(request):
             payload = None
         except web.HTTPRequestEntityTooLarge:
             status, body = 413, LARGE_BODY
-            request.app[OPERATIONS].put((time.time(), operation, key, status))
+            if ENABLE_LOGS:
+                request.app[OPERATIONS].put((time.time(), operation, key, status))
             return fixed_response(body, status)
         if not isinstance(payload, dict) or "value" not in payload:
             status, body = 400, INVALID_BODY
@@ -143,10 +145,12 @@ async def handle_key(request):
         del store[key]
         body = DELETE_OK
     else:
-        request.app[OPERATIONS].put((time.time(), operation, key, status))
+        if ENABLE_LOGS:
+            request.app[OPERATIONS].put((time.time(), operation, key, status))
         return fixed_response(json.dumps({"value": store[key]}).encode(), 200)
 
-    request.app[OPERATIONS].put((time.time(), operation, key, status))
+    if ENABLE_LOGS:
+        request.app[OPERATIONS].put((time.time(), operation, key, status))
     return fixed_response(body, status)
 
 
@@ -377,7 +381,8 @@ class KVConnection(asyncio.Protocol):
             status, body = 200, DELETE_OK
         else:
             status, body = 200, json.dumps({"value": store[key]}).encode()
-        self.records.put((time.time(), operation, key, status))
+        if ENABLE_LOGS:
+            self.records.put((time.time(), operation, key, status))
         return status, body
 
 
