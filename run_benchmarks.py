@@ -12,7 +12,7 @@ ROOT = Path(__file__).resolve().parent
 BACKENDS = ("http://kv1:8080", "http://kv2:8080", "http://kv3:8080")
 FIELDS = ("nodes", "run", "phase", "ops_per_s", "avg_ms", "p99_ms",
           "attempted", "ok", "mismatch", "error", "error_rate", "elapsed_s",
-          "concurrency", "shard_attempts", "event_loop", "http_client")
+          "concurrency", "shard_attempts", "event_loop", "http_client", "processes")
 
 # Run inside Docker so all configurations use the same client and network.
 MEASURE = """
@@ -29,10 +29,17 @@ if config["uvloop"]:
 else:
     runner = asyncio.run
 print("Client event loop: " + ("uvloop" if config["uvloop"] else "asyncio"))
-results = runner(kv_bench.run_phases(
-    ["set", "get"], config["keys"], config["concurrency"],
-    kv_bench.BASE_URL, config["backends"], client=config["client"],
-))
+if config["processes"] > 1:
+    print(f"Client processes: {config['processes']}")
+    results = kv_bench.run_phases_in_processes(
+        ["set", "get"], config["keys"], config["concurrency"], config["backends"],
+        config["client"], config["processes"],
+    )
+else:
+    results = runner(kv_bench.run_phases(
+        ["set", "get"], config["keys"], config["concurrency"],
+        kv_bench.BASE_URL, config["backends"], client=config["client"],
+    ))
 rows = []
 for phase, (stats, elapsed) in zip(("set", "get"), results):
     latencies = sorted(stats.latencies)
@@ -60,10 +67,10 @@ def compose(*args, **kwargs):
     )
 
 
-def trial(directory, nodes, keys, concurrency, use_uvloop, client):
+def trial(directory, nodes, keys, concurrency, use_uvloop, client, processes):
     config = json.dumps({
         "backends": BACKENDS[:nodes], "keys": keys, "concurrency": concurrency,
-        "uvloop": use_uvloop, "client": client,
+        "uvloop": use_uvloop, "client": client, "processes": processes,
     })
     result = compose(
         "exec", "-T", "-w", directory, "router", "python", "-", config,
@@ -86,9 +93,10 @@ def main():
     parser.add_argument("--out", type=Path, default=Path("results/scaling_direct.csv"))
     parser.add_argument("--uvloop", action="store_true", help="Use uvloop inside the router container")
     parser.add_argument("--client", choices=("aiohttp", "lean", "protocol"), default="aiohttp")
+    parser.add_argument("--processes", type=int, default=1)
     args = parser.parse_args()
-    if min(args.runs, args.keys, args.concurrency) < 1:
-        parser.error("--runs, --keys and --concurrency must be positive")
+    if min(args.runs, args.keys, args.concurrency, args.processes) < 1:
+        parser.error("--runs, --keys, --concurrency and --processes must be positive")
     if args.keys < max(args.nodes):
         parser.error("--keys must be at least the largest node count")
 
@@ -104,7 +112,8 @@ def main():
             for nodes in dict.fromkeys(args.nodes):
                 rates, latencies = [], []
                 for run in range(1, args.runs + 1):
-                    rows = trial(directory, nodes, args.keys, args.concurrency, args.uvloop, args.client)
+                    rows = trial(directory, nodes, args.keys, args.concurrency, args.uvloop,
+                                 args.client, args.processes)
                     expected_shards = set(BACKENDS[:nodes])
                     for row in rows:
                         counts = row["shard_attempts"]
@@ -112,6 +121,7 @@ def main():
                             row, nodes=nodes, run=run, concurrency=args.concurrency,
                             shard_attempts=json.dumps(counts, sort_keys=True),
                             event_loop="uvloop" if args.uvloop else "asyncio", http_client=args.client,
+                            processes=args.processes,
                         ))
                     stream.flush()
                     if len(rows) != 2 or any(
