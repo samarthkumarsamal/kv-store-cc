@@ -89,11 +89,11 @@ def main():
                         default=[1, 2, 3])
     parser.add_argument("--runs", type=int, default=3)
     parser.add_argument("--keys", type=int, default=12000)
-    parser.add_argument("--concurrency", type=int, default=32)
+    parser.add_argument("--concurrency", type=int, default=64)
     parser.add_argument("--out", type=Path, default=Path("results/scaling_direct.csv"))
     parser.add_argument("--uvloop", action="store_true", help="Use uvloop inside the router container")
     parser.add_argument("--client", choices=("aiohttp", "lean", "protocol"), default="aiohttp")
-    parser.add_argument("--processes", type=int, default=1)
+    parser.add_argument("--processes", type=int, default=5)
     args = parser.parse_args()
     if min(args.runs, args.keys, args.concurrency, args.processes) < 1:
         parser.error("--runs, --keys, --concurrency and --processes must be positive")
