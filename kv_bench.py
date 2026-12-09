@@ -3,6 +3,7 @@
 import argparse
 import asyncio
 import json
+import multiprocessing
 import time
 from collections import Counter
 
@@ -267,6 +268,65 @@ async def run_phases(phases, keys, concurrency, base_url, backends=(), client="a
     # Share the pool across workers and phases. Include actual connection setup.
     async with aiohttp.ClientSession(connector=connector, timeout=timeout) as session:
         return [await measure(session, phase, jobs, concurrency) for phase in phases]
+
+
+# Multiprocess for client
+async def run_share(phases, jobs, concurrency, backends, use_protocol, barrier):
+    idle = {owner: [] for owner in backends}
+    results = []
+    try:
+        for phase in phases:
+            barrier.wait()
+            start = time.perf_counter()
+            stats, _ = await measure_lean(phase, jobs, concurrency, idle, use_protocol)
+            results.append((stats, start, time.perf_counter()))
+    finally:
+        for connections in idle.values():
+            for _, writer in connections:
+                writer.close()
+    return results
+
+
+def share_process(index, processes, phases, keys, concurrency, backends, client, barrier, out):
+    try:
+        import uvloop
+        jobs = make_workload(keys, BASE_URL, backends)[index::processes]
+        result = uvloop.run(run_share(phases, jobs, concurrency, backends, client == "protocol", barrier))
+    except Exception as exc:
+        barrier.abort()
+        result = exc
+    out.put(result)
+
+
+def run_phases_in_processes(phases, keys, concurrency, backends, client, processes):
+    shares = [concurrency // processes + (i < concurrency % processes) for i in range(processes)]
+    barrier = multiprocessing.Barrier(processes)
+    out = multiprocessing.Queue()
+    workers = [multiprocessing.Process(target=share_process, args=(
+        i, processes, phases, keys, shares[i], backends, client, barrier, out,
+    )) for i in range(processes)]
+    
+    for worker in workers:
+        worker.start()
+    parts = [out.get() for _ in workers]
+    for worker in workers:
+        worker.join()
+    for part in parts:
+        if isinstance(part, Exception):
+            raise RuntimeError("A benchmark process failed") from part
+
+    results = []
+    for p in range(len(phases)):
+        stats = PhaseStats()
+        for part in parts:
+            part_stats = part[p][0]
+            stats.latencies += part_stats.latencies
+            stats.mismatch += part_stats.mismatch
+            stats.error += part_stats.error
+            stats.by_shard.update(part_stats.by_shard)
+        elapsed = max(part[p][2] for part in parts) - min(part[p][1] for part in parts)
+        results.append((stats, elapsed))
+    return results
 
 
 def run_phase(op_type):

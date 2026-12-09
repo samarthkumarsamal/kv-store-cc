@@ -9,7 +9,7 @@ from uuid import uuid4
 
 ROOT = Path(__file__).resolve().parent
 RESULTS = ROOT / "results"
-RUNS = (("results.csv", ("1", "2", "3"), 8, 5, "protocol"),)
+RUNS = (("results.csv", ("1", "2", "3"), 64, 5, "protocol"),)
 
 
 def main():

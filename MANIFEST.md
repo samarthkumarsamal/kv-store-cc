@@ -13,7 +13,7 @@ This is the file list for the submission ZIP. Start with [README.md](README.md) 
 | `kv_bench.py` | Adapted SET and GET client with consistent hashing, request timing, and value verification. |
 | `run_benchmarks.py` | Trial runner for one, two, or three nodes and raw CSV output. |
 | `verify_membership.py` | Checks existing values, updates, and deletes during membership changes. |
-| `verify_results.py` | Runs an alternate scaling test with the protocol client at concurrency 8. |
+| `verify_results.py` | Repeats the one, two, and three node scaling run with the protocol client and 64 requests in flight, then draws the charts. |
 | `plot_results.py` | Creates throughput and latency charts from scaling CSV data. |
 | `Dockerfile` | Builds the Python service image. |
 | `docker-compose.yml` | Defines three storage nodes, the gateway, and named volumes. |
@@ -26,5 +26,7 @@ This is the file list for the submission ZIP. Start with [README.md](README.md) 
 | `reports/Assignment4.md` | Three node leaderboard benchmark method and trial results. |
 | `results/results.csv` | Raw scaling evidence for one, two, and three active nodes. |
 | `results/three-node.csv` | Raw Assignment 4 evidence for five three node trials. |
+| `results/grid.csv` | Sweep of client process counts and requests in flight, three trials each. |
+| `results/grid-confirm.csv` | The six best settings from the sweep, repeated with ten trials each. |
 | `results/throughput.png` | SET and GET throughput by active node count. |
 | `results/latency.png` | Average and p99 latency by active node count. |
