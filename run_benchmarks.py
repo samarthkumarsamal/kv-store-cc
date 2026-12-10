@@ -33,16 +33,16 @@ print("Client event loop: " + ("uvloop" if config["uvloop"] else "asyncio"))
 if config["processes"] > 1:
     print(f"Client processes: {config['processes']}")
     results = kv_bench.run_phases_in_processes(
-        ["set", "get"], config["keys"], config["concurrency"], config["backends"],
+        config["phases"], config["keys"], config["concurrency"], config["backends"],
         config["client"], config["processes"],
     )
 else:
     results = runner(kv_bench.run_phases(
-        ["set", "get"], config["keys"], config["concurrency"],
+        config["phases"], config["keys"], config["concurrency"],
         kv_bench.BASE_URL, config["backends"], client=config["client"],
     ))
 rows = []
-for phase, (stats, elapsed) in zip(("set", "get"), results):
+for phase, (stats, elapsed) in zip(config["phases"], results):
     latencies = sorted(stats.latencies)
     ok = len(latencies)
     rows.append({
@@ -68,10 +68,12 @@ def compose(*args, **kwargs):
     )
 
 
-def trial(directory, nodes, keys, concurrency, use_uvloop, client, processes):
+def trial(directory, nodes, keys, concurrency, use_uvloop, client, processes,
+          phases=("set", "get")):
     config = json.dumps({
         "backends": BACKENDS[:nodes], "keys": keys, "concurrency": concurrency,
         "uvloop": use_uvloop, "client": client, "processes": processes,
+        "phases": list(phases),
     })
     result = compose(
         "exec", "-T", "-w", directory, "router", "python", "-", config,
@@ -117,6 +119,11 @@ def main():
             writer.writeheader()
             for nodes in dict.fromkeys(args.nodes):
                 rates, latencies = [], []
+                # A fresh store is slow on its first pass. Run one practice run that is
+                # not counted, so the numbered runs all start from a warmed-up store.
+                trial(directory, nodes, args.keys, args.concurrency, args.uvloop,
+                      args.client, args.processes)
+                print(f"{nodes} store(s): practice run done, not counted", flush=True)
                 for run in range(1, args.runs + 1):
                     rows = trial(directory, nodes, args.keys, args.concurrency, args.uvloop,
                                  args.client, args.processes)
