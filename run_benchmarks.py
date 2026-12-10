@@ -5,6 +5,7 @@ import csv
 import json
 import statistics
 import subprocess
+import time
 import uuid
 from pathlib import Path
 
@@ -99,6 +100,11 @@ def main():
         parser.error("--runs, --keys, --concurrency and --processes must be positive")
     if args.keys < max(args.nodes):
         parser.error("--keys must be at least the largest node count")
+
+    if args.out.exists():
+        # Keep earlier results. Write this run to a new file named with the time.
+        args.out = args.out.with_name(f"{args.out.stem}-{time.strftime('%Y%m%d-%H%M%S')}{args.out.suffix}")
+        print(f"The output file already exists, so this run writes to {args.out}")
 
     directory = f"/tmp/kv-scaling-{uuid.uuid4().hex}"
     args.out.parent.mkdir(parents=True, exist_ok=True)
